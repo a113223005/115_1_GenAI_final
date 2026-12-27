@@ -81,7 +81,7 @@ def read_search_result(response, domains: list[str]) -> dict:
     }
 
 
-def search_official_side_effects(api_key: str, drug_name: str, model: str = "gpt-4o-mini") -> dict:
+def search_official_side_effects(api_key: str, drug_name: str, model: str = "gpt-5.4-mini") -> dict:
     """整合函式：先過 Skill-like 檢查，再呼叫 Responses API 內建 web_search。"""
     task = build_med_search_task(drug_name)
 
@@ -96,9 +96,9 @@ def search_official_side_effects(api_key: str, drug_name: str, model: str = "gpt
             input=f"請查詢：{task['query']}",
             tools=[{"type": "web_search", "filters": {"allowed_domains": task["allowed_domains"]}}],
             tool_choice={"type": "web_search"},
-            max_tool_calls=1,
+            max_tool_calls=3,
             include=["web_search_call.action.sources"],
-            max_output_tokens=1200,
+            max_output_tokens=3000,
             store=False,
         )
 

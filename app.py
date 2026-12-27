@@ -89,7 +89,7 @@ MEDICATION_SCHEMA = {
                             "drug_name": {"type": "string", "description": "藥物商品名或學名（若無法辨識請填「未提及」）"},
                             "purpose": {"type": "string", "description": "白話文說明此藥的主要用途與適應症"},
                             "usage": {"type": "string", "description": "服用劑量與時間（例如：飯後服用、每日三次每次一顆）"},
-                            "side_effects": {"type": "string", "description": "藥袋上標示或該成分常見的副作用（如嗜睡、腸胃不適）"},
+                            "side_effects": {"type": "string", "description": "藥袋上標示的副作用；沒印就填「藥袋未標示」"},
                             "precautions": {"type": "string", "description": "飲食禁忌或特別注意事項（如避免開車、勿配葡萄柚）"}
                         },
                         "required": ["drug_name", "purpose", "usage", "side_effects", "precautions"],
@@ -166,7 +166,7 @@ if st.button("🔍 開始判讀藥袋資訊", type="primary", use_container_widt
                                 "content": (
                                     "你是一位專業且親切的臨床藥師。請仔細閱讀使用者上傳的藥袋照片，"
                                     "萃取出每一項藥物的名稱、用途、服用方式、副作用與注意事項。"
-                                    "請用長輩也看得懂的白話繁體中文說明。若藥袋上未印出副作用，請根據該藥物成分的醫學常識補充常見副作用；"
+                                    "請用長輩也看得懂的白話繁體中文說明。只能根據藥袋上印出的內容，不可用藥名或醫學常識推測；沒印的欄位請填「藥袋未標示」。"
                                     "若圖片模糊完全無法辨識某欄位，請填「無法辨識，請洽詢藥師」，切勿隨意猜測。"
                                 )
                             },
@@ -224,3 +224,13 @@ if st.session_state.med_result is not None:
                                     st.session_state.web_search_cache[idx] = {"ok": True, "data": web_info}
                                 except Exception as e:
                                     st.session_state.web_search_cache[idx] = {"ok": False, "error": str(e)}
+
+                # 顯示查詢結果
+                search = st.session_state.web_search_cache.get(idx)
+                if search:
+                    if search["ok"]:
+                        st.markdown(search["data"]["answer"])
+                        for c in search["data"]["citations"]:
+                            st.markdown(f"- [{c['title']}]({c['url']})")
+                    else:
+                        st.error(f"查詢失敗：{search['error']}")
