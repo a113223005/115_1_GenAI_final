@@ -333,7 +333,7 @@ if st.button("🤖 送出問題給 Agent", use_container_width=True):
 agent_res = st.session_state.agent_result
 if agent_res is not None:
     st.markdown(f"**狀態**：`{agent_res['status']}`｜**結束原因**：{agent_res['end_reason']}")
-    st.markdown(agent_res["answer"])
+    st.markdown(agent_res["answer"].replace("\\n", "\n"))
 
     # 符合 SPEC 規定：只有 answered 才列出引用段落與官方網址
     if agent_res["status"] == "answered":

@@ -1,75 +1,68 @@
-# 智慧藥袋翻譯與用藥小幫手
+# 💊 智慧藥袋翻譯與用藥小幫手
 
-使用 Streamlit 建立的藥袋照片判讀與用藥安全查詢 App。使用者可上傳藥袋照片，整理藥品名稱、用途、服用方式、副作用與注意事項；也可針對辨識出的藥品查詢台灣官方醫藥網站。
+結合 **Vision 藥袋辨識**、**本地衛教 RAG 檢索**、**台灣官方網站搜尋** 與 **雙工具 Agent 決策迴圈** 的 Streamlit 應用程式。
 
-本App僅供資訊整理與衛教參考，不能取代醫師或藥師的專業診斷。若服藥後出現嚴重不適，請立即就醫。
+> ⚠️ **免責聲明**：本系統僅供資訊整理與衛教參考，不能取代醫師或藥師之專業診斷。若服藥後出現嚴重不適，請立即就醫。
 
-## 功能
+---
 
-- **離線搜尋規格檢查**：輸入藥名並檢查搜尋規格，不呼叫 API；只允許「用藥安全」範圍與有效藥名。
-- **藥袋照片判讀**：啟用 API 並上傳 JPG、JPEG 或 PNG 藥袋照片後，由 `gpt-4o-mini` 整理辨識出的藥品資訊。
-- **官方副作用查詢**：可針對辨識出的藥品查詢官方資料。搜尋網域限制為：
-  - `fda.gov.tw`（衛生福利部食品藥物管理署）
-  - `mohw.gov.tw`（衛生福利部）
-  - `nhi.gov.tw`（中央健康保險署）
-- **離線展示模式**：未啟用 API 時可查看預設的範例藥袋與範例查詢資料；這些是示範內容，不是照片辨識或即時搜尋結果。
+## ✨ 功能特色
 
-目前官方查詢回傳資料會存入應用程式的暫存狀態，查詢結果的畫面呈現尚未完成。
+1. **離線搜尋規格測試（0 次 API）**：在不消耗額度的情況下，測試 `med_search.py` 的參數檢查與官方網域限制。
+2. **藥袋照片辨識（Vision + Structured Outputs）**：上傳藥袋照片，自動萃取藥名、用途、服用方式、副作用與注意事項，並提供一鍵查詢台灣官方副作用。
+3. **雙工具 Agent 用藥問答**：
+   * 自動調度 **本地衛教 RAG**（`data/guide.txt`）與 **台灣官方搜尋**（`fda.gov.tw`、`mohw.gov.tw`、`nhi.gov.tw`）。
+   * 內建防呆守門員（輪數上限、次數上限、重複動作攔截、引用來源核對）。
+   * 完整呈現 7 欄位執行紀錄表格，並支援一鍵下載本題 `JSON` 紀錄。
+4. **成本控制**：預設關閉真實 API（離線模擬模式），並限制單一 session 最多 `30` 次 API 請求，本地衛教向量支援快取不重複計算。
 
-## 安裝與啟動
+---
 
-在 PowerShell 中進入專案資料夾，建立專案自己的虛擬環境並安裝依賴：
-
-```powershell
-cd FinalProject
-py -3.14 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe -m pip check
-.\.venv\Scripts\python.exe -m streamlit run app.py
-```
-
-若已在 `FinalProject` 資料夾內，略過 `cd FinalProject` 即可。
-
-## API 金鑰設定
-
-API 開關預設為關閉。離線搜尋規格檢查及範例展示不會呼叫 OpenAI；要進行真實藥袋判讀或官方資料搜尋，請啟用 App 中的 API 開關，並設定 `OPENAI_API_KEY`。
-
-本機可在 `FinalProject` 資料夾建立 `.env`：
+## 📁 專案結構
 
 ```text
-OPENAI_API_KEY=你的OpenAI_API金鑰
+.
+├── app.py              # Streamlit 主程式（UI、藥袋辨識、API 開關與成本控制）
+├── agent.py            # 雙工具 Agent 迴圈、防呆守門員、答案驗證與步驟紀錄
+├── rag_helper.py       # 本地衛教文件讀取、切段、向量相似度檢索工具
+├── med_search.py       # 台灣官方網站搜尋工具與參數檢查
+├── SPEC.md             # 系統規格書與驗收標準
+├── README.md           # 專案說明文件
+├── data/
+│   └── guide.txt       # 本地通用用藥衛教文件（以空白行分段）
+└── records/            # 4 題驗收測試下載的 JSON 紀錄檔
 ```
 
-`.env` 已列入 `.gitignore`，請勿提交金鑰。部署到 Streamlit Cloud 時，請將 `OPENAI_API_KEY` 設定於 App 的 Secrets。
+---
 
-啟用 API 後：
+## 🚀 本機啟動方式
 
-1. 判讀藥袋時需先上傳清晰的藥袋照片。
-2. 藥袋判讀會呼叫 OpenAI；對各項藥品執行官方查詢也會另外呼叫 OpenAI，可能產生費用。
-3. API 呼叫需要網路、有效金鑰及可用的帳號額度；未啟用 API 時不會進行真實判讀或搜尋。
-
-## 使用流程
-
-1. 啟動 App，先確認 API 開關狀態。
-2. 可先在「離線：測試搜尋規格模組」輸入藥名，檢查輸入與官方搜尋規格。
-3. 在「藥袋照片辨識與官方副作用查詢」上傳照片並開始判讀。
-4. 判讀完成後，可點選藥品的官方副作用查詢按鈕。
-5. 按「清除結果」可清除畫面狀態；切換 API 開關也會重置判讀與查詢狀態。
-
-## 專案檔案
-
-```text
-FinalProject/
-├── app.py             # Streamlit 使用介面、離線展示及藥袋判讀流程
-├── med_search.py      # 搜尋規格、官方網域限制及搜尋結果檢查
-├── requirements.txt   # Python 套件清單
-└── pic/
-    └── med1.jpg       # 專案圖片
+### 1. 安裝套件
+```bash
+pip install streamlit openai python-dotenv
 ```
 
-## 注意事項與限制
+### 2. 設定環境變數
+在專案根目錄建立 `.env` 檔案（請勿將 `.env` 上傳至 GitHub）：
+```env
+OPENAI_API_KEY=你的_OpenAI_API_Key
+OPENAI_MODEL=gpt-4o-mini
+OPENAI_EMBEDDING_MODEL=text-embedding-3-small
+```
 
-- AI 可能誤讀模糊、反光或不完整的藥袋文字；辨識結果及用藥方式應再與藥袋、醫師或藥師確認。
-- 搜尋結果只限指定官方網域；程式會檢查搜尋是否完成、來源是否符合網域，以及引用是否來自本次查閱來源。
-- 官方查詢結果仍應人工開啟原始來源核對內容與日期。離線範例資料不是即時或個人化的醫療建議。
-- 請勿上傳含有不必要個人資料的照片，也不要在程式或版本控制中公開 API 金鑰。
+### 3. 啟動應用程式
+```bash
+python -m streamlit run app.py
+```
+
+打開瀏覽器（預設 `http://localhost:8501`）：
+* **未勾選**「啟用真實 API」：離線模擬模式（0 次 API），可測試畫面與防呆流程。
+* **勾選**「啟用真實 API」：啟用真實 Vision 辨識、RAG 向量檢索、官方網站搜尋與雙工具 Agent。
+
+---
+
+## 🛠️ 技術棧
+
+* **介面**：Streamlit
+* **AI 模型**：OpenAI API（`gpt-4o-mini` / `text-embedding-3-small`）
+* **架構**：Agent（Function Calling + Structured Outputs）+ RAG + Vision + Web Search
