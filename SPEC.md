@@ -1,11 +1,15 @@
 # 智慧藥袋翻譯與用藥小幫手 — 系統規格書（SPEC.md）
 
+- **雲端 App**：https://docznmwm7zh3fhdjpnxazd.streamlit.app/
+- **GitHub Repo**：https://github.com/a113223005/115_1_GenAI_final
+- **驗收版本日期**：2026-12-27
+
 ## 1. 專案目標與架構
 
 本系統結合 **Vision（藥袋照片辨識）**、**RAG（本地衛教手冊檢索）**、**Official Web Search（台灣官方網站搜尋）** 與 **Agent（雙工具決策迴圈）**，協助使用者翻譯藥袋資訊，並在有明確來源依據的前提下回答用藥衛教與副作用問題。
 
 ### 4 模組系統架構
-* **`app.py`**：Streamlit 前端介面、API 開關（預設離線 0 次 API）、藥袋照片辨識（Structured Outputs）、session 請求上限控制與 JSON 紀錄下載。
+* **`app.py`**：Streamlit 前端介面、API 開關（預設離線 0 次 API）、離線模擬資料、藥袋照片辨識（Vision + Structured Outputs）、session 請求上限控制、RAG 向量快取與 JSON 紀錄下載。
 * **`med_search.py`**：台灣官方網站搜尋工具與防呆規格檢查模組（`build_med_search_task`、`search_official_side_effects`），限定網域為 `fda.gov.tw`、`mohw.gov.tw`、`nhi.gov.tw`。
 * **`rag_helper.py`**：本地衛教 RAG 檢索工具（`load_chunks`、`split_chunks`、`cosine_similarity`、`rank_chunks`、`embed_texts`、`search_local_guide`）。
 * **`agent.py`**：雙工具決策大腦，負責最多 4 輪的 Agent 迴圈、防呆守門員（工具上限、重複動作攔截、參數驗證）、最終答案 JSON Schema 驗證與 7 欄位執行步驟紀錄。
@@ -22,7 +26,7 @@
   "status": "answered | insufficient",
   "answer": "回答內容（若 answered，末尾須包含衛教免責提醒）",
   "source_ids": ["r1", "r2"],
-  "official_urls": ["[https://www.fda.gov.tw/](https://www.fda.gov.tw/)..."]
+  "official_urls": ["https://www.fda.gov.tw/..."]
 }
 ```
 
@@ -32,6 +36,14 @@
 ### 2-2 執行步驟紀錄（7 欄位）
 每次工具呼叫（含被防呆攔截的呼叫）都會記錄以下 7 欄位，顯示於前端表格並可下載為 JSON：
 `輪次`、`工具`、`參數`、`是否執行`、`結果摘要`、`RAG代號`、`官方網址數`。
+
+### 2-3 藥袋照片辨識介面
+
+* 輸入：JPG／JPEG／PNG藥袋照片，以及是否啟用真實 API。
+* 未啟用 API：載入離線模擬藥品資料，API 請求數保持為 0。
+* 啟用 API：透過 OpenAI Vision 擷取藥品名稱、用途、服用方式、副作用與注意事項；模型回應須符合 `medication_bag_info` JSON Schema。
+* 畫面：顯示已上傳圖片、藥物卡片與「查詢官方副作用與來源」按鈕。
+* 若圖片模糊或無法辨識欄位，不可自行猜測；模型應填「無法辨識，請洽詢藥師」或對應安全提示。
 
 ---
 
@@ -46,7 +58,8 @@
 | **重複動作攔截** | 若模型提出與先前完全相同的工具名稱與參數，直接攔截不執行 | `agent.py` |
 | **RAG 參數與門檻** | `query` 長度 1～50 字；`top_k=3`、`min_score=0.2`；整題共用代號 `r1, r2...` | `rag_helper.py` |
 | **官方搜尋白名單** | `scope` 必須為「用藥安全」；網址僅保留 `fda.gov.tw`、`mohw.gov.tw`、`nhi.gov.tw` | `med_search.py` / `agent.py` |
-| **向量快取** | 同一個 session 內 `data/guide.txt` 僅計算一次 Embedding | `app.py` |
+| **向量快取** | 同一個 session 內相同本地衛教內容僅計算一次 Embedding；切換模式不應重複計算既有快取 | `app.py` |
+| **金鑰處理** | 金鑰僅讀取本機 `.env` 或 Streamlit Cloud Secrets，不得寫入程式碼、紀錄檔或 GitHub | `app.py` |
 
 ---
 
@@ -64,7 +77,29 @@
 
 | 編號 | 測試情境 | 測試問題 | 預期工具呼叫 | 預期狀態 | 紀錄檔 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| 1 | 僅本地 RAG | 止痛藥可以一次吃兩顆嗎？ | `search_local_guide` | `answered` | `records/01_rag_only.json` |
-| 2 | 僅官方搜尋 | Acetaminophen 有什麼副作用與警語？ | `search_official_side_effects` | `answered` | `records/02_official_search_only.json` |
-| 3 | 雙工具整合 | 忘記吃藥怎麼辦？另外 Acetaminophen 官方有什麼禁忌？ | 兩個工具皆呼叫 | `answered` | `records/03_dual_tool.json` |
-| 4 | 無關問題攔截 | 明天台北會下雨嗎？ | 無（0 次工具呼叫） | `insufficient` | `records/04_irrelevant_blocked.json` |
+| 1 | 僅官方搜尋／保力達 B | 保力達 B是飲料嗎？ | `search_official_side_effects` | `answered` | `records/agent_record (7).json` |
+| 2 | 僅官方搜尋／Acetaminophen | Acetaminophen 有什麼副作用與警語？ | `search_official_side_effects` | `answered` | `records/agent_record (3).json` |
+| 3 | 雙工具整合 | 忘記吃藥怎麼辦？另外 Acetaminophen 官方有什麼禁忌？ | RAG 與官方搜尋皆呼叫 | `answered` | `records/agent_record (4).json` |
+| 4 | 無關問題攔截 | 明天台北會下雨嗎？ | 無（0 次工具呼叫） | `insufficient` | `records/agent_record (1).json` |
+
+驗收結果以 [期末驗收表.md](期末驗收表.md)為正式判定；畫面截圖與完整紀錄索引以 [README.md](README.md)為準。
+
+---
+
+## 6. 部署與使用規格
+
+* 雲端平台：Streamlit Community Cloud。
+* 雲端網址：https://docznmwm7zh3fhdjpnxazd.streamlit.app/
+* Secrets 必須包含 `OPENAI_API_KEY`；選用設定 `OPENAI_MODEL` 與 `OPENAI_EMBEDDING_MODEL`。
+* 預設執行入口為專案根目錄的 `app.py`。
+* 公開頁面應可在未登入情況下開啟，並預設使用離線模擬模式以降低風險與成本。
+* `README.md` 需說明功能、架構、使用方式、限制、成本估算與雲端網址。
+
+---
+
+## 7. 變更紀錄
+
+| 日期 | 修改內容 | 修改原因 |
+| :--- | :--- | :--- |
+| 2026-12-27 | 第 1 題驗收情境改為「保力達 B是飲料嗎？」，紀錄改用 `agent_record (7).json` | 原檔案已更新為保力達 B 官方搜尋情境 |
+| 2026-12-27 | 補充雲端網址、GitHub Repo、Vision 介面、金鑰處理與部署規格 | 確認 README、雲端部署及實際程式介面後同步規格 |
