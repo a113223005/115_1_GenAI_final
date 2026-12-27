@@ -5,6 +5,8 @@ import streamlit as st
 from openai import OpenAI
 from dotenv import load_dotenv
 from med_search import search_official_side_effects, build_med_search_task
+from rag_helper import load_chunks, embed_texts
+from agent import run_agent
 
 # 載入環境變數 (支援本機 .env 與 Streamlit Cloud Secrets)
 load_dotenv()
@@ -32,6 +34,9 @@ st.session_state.setdefault("med_result", None)
 st.session_state.setdefault("web_search_cache", {})
 st.session_state.setdefault("offline_task", None)
 st.session_state.setdefault("offline_error", "")
+st.session_state.setdefault("agent_result", None)
+st.session_state.setdefault("session_requests", 0)
+st.session_state.setdefault("rag_vectors_cache", None)
 
 # 切換模式或按清除時重置狀態
 if st.session_state.get("last_mode") != enable_api:
@@ -234,3 +239,126 @@ if st.session_state.med_result is not None:
                             st.markdown(f"- [{c['title']}]({c['url']})")
                     else:
                         st.error(f"查詢失敗：{search['error']}")
+
+st.divider()
+
+# ==========================================================
+# 區塊三：雙工具 Agent 用藥問答（RAG 本地衛教 ＋ 官方網站搜尋）
+# ==========================================================
+SESSION_MAX_REQUESTS = 30
+st.subheader("3️⃣ 雙工具 Agent 用藥問答")
+st.caption(f"本 session 已送出 API 請求：{st.session_state.session_requests} / {SESSION_MAX_REQUESTS}")
+
+# 讀取本地衛教文件資訊（符合 SPEC 畫面第 1 點）
+rag_chunks = load_chunks("data")
+file_counts = {}
+for c in rag_chunks:
+    file_counts[c["source"]] = file_counts.get(c["source"], 0) + 1
+if file_counts:
+    info_text = "、".join([f"`{k}`（{v} 段）" for k, v in file_counts.items()])
+    st.caption(f"📚 已收錄本地衛教文件：{info_text}")
+else:
+    st.warning("目前 `data/` 資料夾內沒有找到 `.txt` 衛教文件。")
+
+agent_question = st.text_input(
+    "請輸入用藥疑問（例如：忘記吃藥怎麼辦？／這個藥可以配葡萄柚汁嗎？官方有什麼警語？）",
+    value="",
+    key="agent_question_input"
+)
+
+if st.button("🤖 送出問題給 Agent", use_container_width=True):
+    st.session_state.agent_result = None
+    q = agent_question.strip()
+
+    if not q:
+        st.warning("請先輸入用藥疑問再送出。")
+    elif not enable_api:
+        # 離線模式：不消耗 API，直接回傳範例紀錄
+        st.session_state.agent_result = {
+            "question": q,
+            "status": "answered",
+            "answer": "【離線模擬回答】目前未啟用真實 API，無法實際呼叫模型與搜尋工具。請勾選上方「啟用真實 API」後再進行測試。\n\n本系統僅供衛教參考，實際用藥請遵照醫師與藥師指示。",
+            "source_ids": [],
+            "official_urls": [],
+            "sources": {},
+            "steps": [
+                {
+                    "輪次": 1,
+                    "工具": "離線模式",
+                    "參數": json.dumps({"question": q}, ensure_ascii=False),
+                    "是否執行": "否（離線）",
+                    "結果摘要": "0 次 API 模擬預覽",
+                    "RAG代號": "-",
+                    "官方網址數": "-",
+                }
+            ],
+            "end_reason": "離線模擬模式（0 次 API）",
+            "api_requests": 0,
+        }
+    else:
+        api_key = read_setting("OPENAI_API_KEY")
+        if not api_key:
+            st.error("找不到 OPENAI_API_KEY，請檢查 .env 或 Streamlit Cloud Secrets 設定。")
+        elif st.session_state.session_requests >= SESSION_MAX_REQUESTS:
+            st.error(f"已達本 session 請求上限（{SESSION_MAX_REQUESTS} 次），已擋下請求以控制成本。")
+        else:
+            with st.spinner("Agent 正在思考並調度本地衛教與官方搜尋工具..."):
+                try:
+                    embed_model = read_setting("OPENAI_EMBEDDING_MODEL", "text-embedding-3-small")
+                    chat_model = read_setting("OPENAI_MODEL", "gpt-4o-mini")
+
+                    # 快取本地衛教文件向量，同一個 session 不重複計算 Embedding
+                    if rag_chunks and st.session_state.rag_vectors_cache is None:
+                        client = OpenAI(api_key=api_key, max_retries=0, timeout=60.0)
+                        st.session_state.rag_vectors_cache = embed_texts(
+                            client, embed_model, [c["text"] for c in rag_chunks]
+                        )
+                        st.session_state.session_requests += 1
+
+                    vectors = st.session_state.rag_vectors_cache or []
+                    res = run_agent(
+                        api_key=api_key,
+                        question=q,
+                        chunks=rag_chunks,
+                        vectors=vectors,
+                        model=chat_model,
+                        embed_model=embed_model,
+                    )
+                    st.session_state.session_requests += res.get("api_requests", 0)
+                    st.session_state.agent_result = res
+                except Exception as e:
+                    st.error(f"Agent 執行失敗：{e}")
+
+# 顯示 Agent 回答、來源原文與 7 欄位執行紀錄表格
+agent_res = st.session_state.agent_result
+if agent_res is not None:
+    st.markdown(f"**狀態**：`{agent_res['status']}`｜**結束原因**：{agent_res['end_reason']}")
+    st.markdown(agent_res["answer"])
+
+    # 符合 SPEC 規定：只有 answered 才列出引用段落與官方網址
+    if agent_res["status"] == "answered":
+        if agent_res["source_ids"]:
+            st.markdown("**📄 引用的本地衛教原文段落：**")
+            for sid in agent_res["source_ids"]:
+                src = agent_res["sources"].get(sid)
+                if src:
+                    with st.expander(f"[{sid}] {src['source']}"):
+                        st.write(src["text"])
+
+        if agent_res["official_urls"]:
+            st.markdown("**🌐 引用的台灣官方來源：**")
+            for url in agent_res["official_urls"]:
+                st.markdown(f"- [{url}]({url})")
+
+    # 7 欄位執行步驟表格
+    if agent_res["steps"]:
+        st.markdown("**🧭 Agent 每一步執行紀錄：**")
+        st.dataframe(agent_res["steps"], use_container_width=True, hide_index=True)
+
+    # 下載本題紀錄（JSON，不含金鑰）
+    st.download_button(
+        label="⬇️ 下載本題紀錄 (JSON)",
+        data=json.dumps(agent_res, ensure_ascii=False, indent=2),
+        file_name="agent_record.json",
+        mime="application/json",
+    )
