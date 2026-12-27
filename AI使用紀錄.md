@@ -57,11 +57,15 @@
 - 完成公開雲端網址（`https://docznmwm7zh3fhdjpnxazd.streamlit.app/`）部署，並以無痕視窗確認免登入可開啟。
 - 部署後持續確認檔案路徑、套件需求與預設離線模式可在雲端正常使用。
 
-## 5 哪些部分是 AI 寫的
 
-| 部分 | 誰寫的 |
-|---|---|
-| `app.py`、`agent.py`、`rag_helper.py`、`med_search.py` | AI 依規格產生初稿，組員本機測試、除錯並調整提示與防呆邏輯 |
-| `data/guide.txt` | 組員整理自台灣官方衛教資料（食藥署五不原則等） |
-| `SPEC.md`、`README.md`、`AI使用紀錄.md`、`期末驗收表.md` | AI 協助產生架構與初稿，組員依實際測試結果、紀錄檔與部署資訊核對補齊 |
-| `records/*.json` | 組員實際操作系統測試並下載存檔；AI 協助整理驗收表與紀錄說明 |
+## 5 哪些部分是 AI 寫的（組員分工與課程範例對照）
+
+| 模組 / 檔案 | 參考來源（起點） | 主要功能（輸入 → 輸出） | 呼叫的 API | 誰寫的 / 負責檢查與上台講解 |
+| :--- | :--- | :--- | :--- | :--- |
+| **`rag_helper.py`**<br>（本地衛教 RAG 檢索） | 參考**第 11 週修訂版教師 App** 檢索邏輯（沿用切段、cosine similarity 概念） | **輸入**：`data/guide.txt`、查詢關鍵字 `query`（1～50 字）<br>**輸出**：最相關前 3 段衛教文字（`min_score=0.2`）與固定代號 `r1, r2...` | OpenAI Embeddings API<br>（`text-embedding-3-small`） | AI 產生初稿，A113223001 負責檢查切段、門檻參數與整題共用代號邏輯 |
+| **`med_search.py`**<br>（台灣官方搜尋工具） | 參考**第 13 週修訂版教師 App**（Web Search 與參數防呆設計） | **輸入**：藥品關鍵字、`scope="用藥安全"`<br>**輸出**：限定台灣官方白名單（`fda.gov.tw`、`mohw.gov.tw`、`nhi.gov.tw`）的搜尋結果與網址 | OpenAI Responses API<br>（Web Search 工具） | AI 產生初稿，A113222013負責檢查白名單網域過濾與離線規格測試函式 |
+| **`agent.py`**<br>（雙工具決策迴圈） | 參考**第 14 週精簡版教師 App** `run_agent` 迴圈與防呆架構 | **輸入**：使用者用藥問題、RAG 工具與官方搜尋工具<br>**輸出**：固定 JSON Schema 最終回答（`status`、`answer`、`source_ids`、`official_urls`）與 7 欄位執行紀錄 | OpenAI Responses API<br>（Function Calling + Structured Outputs，`gpt-5.4-mini` / `gpt-4o-mini`） | AI 產生初稿，A113223001、A113223005負責檢查 4 輪上限、重複動作攔截與 `_validate_final_answer()` 來源核對 |
+| **`app.py`**<br>（Streamlit 前端與 Vision） | 參考**第 8 週部署規範**與**第 11／14 週介面**（`.env` / Secrets 讀取） | **輸入**：藥袋照片（JPG/PNG）、使用者提問、API 開關<br>**輸出**：藥品結構化卡片、向量快取、session 請求上限（30 次）、Agent 紀錄表與 JSON 下載 | OpenAI Responses API<br>（Vision + Structured Outputs） | AI 產生初稿，A113223005負責檢查離線預設模式、排版換行修正與 Streamlit Cloud 部署 |
+| **`data/guide.txt`**<br>（本地衛教資料） | 台灣官方衛教宣導文章整理（非 AI 生成） | 13 段用藥安全常識（含止痛藥與感冒藥五不原則等），以空白行分段 | 無 | A113223001自行整理自食藥署（`fda.gov.tw`）與衛福部網站 |
+| **`records/*.json`**<br>（4 題驗收紀錄） | 本機與雲端實際操作下載 | 4 大驗收情境之 7 欄位執行步驟與回答證據（保力達 B、Acetaminophen、雙工具整合、天氣攔截） | 無（執行過程產生） | 組員一同實際操作系統測試並下載歸檔 |
+| **`SPEC.md`、`README.md`、`AI使用紀錄.md`、`期末驗收表.md`** | 老師提供之期末範本與宿舍規定助理範例 | 專案規格、使用說明、AI 協作紀錄、雲端與本機驗收結果 | 無 | AI 協助產生架構與初稿，組員一同依實際程式碼、測試紀錄與雲端網址核對修訂 |
